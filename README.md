@@ -62,6 +62,8 @@ Both environments use separate namespaces and LoadBalancer services in one AKS c
 │   └── service.yaml
 ├── pipelines/
 │   └── cd-aks.yml
+├── .gitattributes
+├── LICENSE
 └── README.md
 ```
 
@@ -103,7 +105,7 @@ This repository is a portfolio copy of the original Azure Repos project. GitHub 
 5. Create the Azure DevOps environments `aks-dev` and `aks-prod`, authorize pipeline resources, and confirm that the CI and CD triggers and default branch are configured correctly.
 6. Commit a source change to `main` and observe automatic CI followed by CD. For manual CD runs, select an image tag that exists in your registry.
 
-The static image tag in the Deployment manifest is replaced at deployment time. The original Azure resources and image tags may no longer exist after lab cleanup. AKS nodes, ACR and public LoadBalancer resources may incur charges; delete the lab resource group when finished.
+The static image tag in the Deployment manifest is replaced at deployment time. The manual CD parameter defaults to historical image tag `6`; choose an existing image tag for a recreated lab. Automatic CD uses the triggering CI run ID instead. The original Azure resources and image tags may no longer exist after lab cleanup. AKS nodes, ACR and public LoadBalancer resources may incur charges; delete the lab resource group when finished.
 
 ## Troubleshooting demonstrated
 
@@ -118,6 +120,21 @@ The static image tag in the Deployment manifest is replaced at deployment time. 
 
 The final recorded lab release used application version 3.0 and CI image tag `9`. Both `dev` and `prod` deployments reported two ready replicas, for four running application pods with zero restarts in the final recorded output. This is historical lab evidence, not a live service status.
 
+### Release history
+
+| Application version | CI image tag | Lab milestone |
+|---|---|---|
+| 1.0 | `1` | Initial manual CI/CD |
+| 2.0 | `6` | Automatic CI |
+| 2.0 | `7` | Automatic Dev-to-Prod CD |
+| 3.0 | `9` | Final end-to-end deployment |
+
+The failure-handling condition is present in the CI YAML; a deliberate failing-test pipeline run was not recorded. Both environments share one AKS cluster and the lab uses public HTTP endpoints, not enterprise production isolation or HTTPS.
+
 ## Skills demonstrated
 
 Azure DevOps YAML pipelines, Git, Python testing, Docker builds, ACR integration, AKS deployments, Kubernetes services and health probes, workload identity federation, pipeline completion triggers, stage dependencies, image promotion and troubleshooting.
+
+## License
+
+This repository is distributed under the [MIT License](LICENSE).
