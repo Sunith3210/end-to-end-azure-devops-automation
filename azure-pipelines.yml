@@ -1,0 +1,77 @@
+trigger:
+  branches:
+    include:
+    - main
+
+pool:
+  vmImage: 'ubuntu-24.04'
+
+variables:
+  acrName: 'sunithquickcartacr2026'
+  acrLoginServer: 'sunithquickcartacr2026.azurecr.io'
+  imageName: 'quickcart'
+  imageTag: '$(Build.BuildId)'
+
+stages:
+
+- stage: Test
+  displayName: 'Application Testing'
+
+  jobs:
+  - job: RunTests
+    displayName: 'Run Python Tests'
+
+    steps:
+
+    - task: UsePythonVersion@0
+      displayName: 'Configure Python 3.12'
+      inputs:
+        versionSpec: '3.12'
+
+    - script: |
+        python -m pip install -r requirements.txt
+      displayName: 'Install Dependencies'
+
+    - script: |
+        python -m pytest -v --junitxml=test-results.xml
+      displayName: 'Run Automated Tests'
+
+    - task: PublishTestResults@2
+      displayName: 'Publish Test Results'
+      condition: succeededOrFailed()
+      inputs:
+        testResultsFormat: 'JUnit'
+        testResultsFiles: 'test-results.xml'
+        testRunTitle: 'QuickCart Application Tests'
+        failTaskOnFailedTests: true
+        failTaskOnMissingResultsFile: true
+
+- stage: BuildAndPush
+  displayName: 'Docker Build and Push'
+  dependsOn: Test
+  condition: succeeded()
+
+  jobs:
+  - job: DockerBuild
+    displayName: 'Build and Publish Image'
+
+    steps:
+
+    - task: AzureCLI@2
+      displayName: 'Build and Push Docker Image'
+      inputs:
+        azureSubscription: 'sc-quickcart'
+        scriptType: 'bash'
+        scriptLocation: 'inlineScript'
+        inlineScript: |
+          set -e
+
+          az acr login --name $(acrName)
+
+          IMAGE="$(acrLoginServer)/$(imageName):$(imageTag)"
+
+          docker build -t "$IMAGE" .
+          docker push "$IMAGE"
+
+          echo "Published image: $IMAGE"
+          echo "Build ID: $(Build.BuildId)"

@@ -1,0 +1,58 @@
+
+apiVersion: apps/v1
+kind: Deployment
+
+metadata:
+  name: quickcart-deployment
+
+spec:
+  replicas: 2
+
+  selector:
+    matchLabels:
+      app: quickcart
+
+  template:
+    metadata:
+      labels:
+        app: quickcart
+
+    spec:
+      containers:
+        - name: quickcart
+          image: sunithquickcartacr2026.azurecr.io/quickcart:1
+
+          ports:
+            - containerPort: 8000
+
+          startupProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            timeoutSeconds: 5
+            periodSeconds: 10
+            failureThreshold: 12
+
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            timeoutSeconds: 5
+            periodSeconds: 10
+            failureThreshold: 3
+
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            timeoutSeconds: 5
+            periodSeconds: 15
+            failureThreshold: 5
+
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "128Mi"
+            limits:
+              cpu: "500m"
+              memory: "256Mi"

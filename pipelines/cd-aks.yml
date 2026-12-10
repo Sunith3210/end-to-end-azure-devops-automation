@@ -1,0 +1,149 @@
+
+trigger: none
+
+resources:
+  pipelines:
+  - pipeline: ci
+    source: quickcart-ci
+    trigger:
+      branches:
+        include:
+        - main
+
+parameters:
+- name: imageTag
+  displayName: 'Docker Image Tag'
+  type: string
+  default: '6'
+
+- name: environment
+  displayName: 'Target Environment'
+  type: string
+  default: 'aks-dev'
+  values:
+  - aks-dev
+  - aks-prod
+
+pool:
+  vmImage: 'ubuntu-24.04'
+
+stages:
+
+- ${{ each target in split('dev,prod', ',') }}:
+
+  - stage: Deploy_${{ target }}
+    displayName: 'Deploy to AKS ${{ target }}'
+
+    ${{ if eq(target, 'dev') }}:
+      dependsOn: []
+      condition: |
+        and(
+          succeeded(),
+          or(
+            eq(variables['Build.Reason'], 'ResourceTrigger'),
+            and(
+              eq(variables['Build.Reason'], 'Manual'),
+              eq('${{ parameters.environment }}', 'aks-dev')
+            )
+          )
+        )
+
+    ${{ if eq(target, 'prod') }}:
+      dependsOn: Deploy_dev
+      condition: |
+        and(
+          not(canceled()),
+          or(
+            and(
+              eq(variables['Build.Reason'], 'ResourceTrigger'),
+              eq(dependencies.Deploy_dev.result, 'Succeeded')
+            ),
+            and(
+              eq(variables['Build.Reason'], 'Manual'),
+              eq('${{ parameters.environment }}', 'aks-prod'),
+              eq(dependencies.Deploy_dev.result, 'Skipped')
+            )
+          )
+        )
+
+    jobs:
+
+    - deployment: DeployQuickCart
+      displayName: 'Deploy QuickCart to ${{ target }}'
+
+      environment: aks-${{ target }}
+
+      strategy:
+        runOnce:
+          deploy:
+            steps:
+
+            - download: none
+
+            - checkout: self
+
+            - task: KubectlInstaller@0
+              displayName: 'Configure kubectl'
+              inputs:
+                kubectlVersion: '1.36.6'
+
+            - task: AzureCLI@2
+              displayName: 'Deploy Application to AKS'
+              inputs:
+                azureSubscription: 'sc-quickcart'
+                scriptType: 'bash'
+                scriptLocation: 'inlineScript'
+                workingDirectory: '$(Build.SourcesDirectory)'
+
+                inlineScript: |
+                  set -euo pipefail
+
+                  if [ "$BUILD_REASON" = "ResourceTrigger" ]; then
+                    IMAGE_TAG="$CI_BUILD_ID"
+                  else
+                    IMAGE_TAG="$MANUAL_IMAGE_TAG"
+                  fi
+
+                  if [[ ! "$IMAGE_TAG" =~ ^[0-9]+$ ]]; then
+                    echo "Invalid CI image tag: $IMAGE_TAG"
+                    exit 1
+                  fi
+
+                  IMAGE="sunithquickcartacr2026.azurecr.io/quickcart:${IMAGE_TAG}"
+
+                  echo "Namespace: $NAMESPACE"
+                  echo "Image tag: $IMAGE_TAG"
+                  echo "Docker image: $IMAGE"
+
+                  az aks get-credentials \
+                    --resource-group QuickCart-RG \
+                    --name quickcart-aks \
+                    --overwrite-existing
+
+                  kubectl create namespace "$NAMESPACE" \
+                    --dry-run=client -o yaml | kubectl apply -f -
+
+                  sed -E "s|^([[:space:]]*image:).*|\1 $IMAGE|" \
+                    k8s/deployment.yaml > /tmp/quickcart-deployment.yaml
+
+                  kubectl apply \
+                    -f /tmp/quickcart-deployment.yaml \
+                    -n "$NAMESPACE"
+
+                  kubectl apply \
+                    -f k8s/service.yaml \
+                    -n "$NAMESPACE"
+
+                  kubectl rollout status \
+                    deployment/quickcart-deployment \
+                    -n "$NAMESPACE" \
+                    --timeout=300s
+
+                  echo "Deployment to $NAMESPACE completed successfully."
+                  echo "Deployed image: $IMAGE"
+
+              env:
+                BUILD_REASON: $(Build.Reason)
+                CI_BUILD_ID: $(resources.pipeline.ci.runID)
+                MANUAL_IMAGE_TAG: ${{ parameters.imageTag }}
+                NAMESPACE: ${{ target }}
